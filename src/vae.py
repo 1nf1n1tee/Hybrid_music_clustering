@@ -3,7 +3,6 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader, TensorDataset
 
-# ... (Keep your existing VAE class if you want, or just add this new one) ...
 
 class Conv1DVAE(nn.Module):
     def __init__(self, input_dim=90, latent_dim=10):
@@ -21,7 +20,7 @@ class Conv1DVAE(nn.Module):
         # Calculate flattened size dynamically or pre-calculated
         # 90 -> 45 -> 23 (approx)
         self.flatten_size = 32 * (input_dim // 4) # integer division approx
-        # Safety fix for exact size calculation if input_dim=90:
+
         # Layer 1: 45. Layer 2: 23.
         self.flatten_size = 32 * 23 
         
@@ -35,7 +34,7 @@ class Conv1DVAE(nn.Module):
             nn.ConvTranspose1d(32, 16, kernel_size=3, stride=2, padding=1, output_padding=1), # 23 -> 46
             nn.ReLU(),
             nn.ConvTranspose1d(16, 1, kernel_size=3, stride=2, padding=1, output_padding=1), # 46 -> 92 (approx)
-            # Note: Output padding is tricky, we might need to trim/pad to match exact input_dim
+
         )
         self.final_trim = input_dim
 
@@ -100,7 +99,6 @@ def get_latent_conv(model, features):
         h = model.encoder(x)
         h_flat = h.view(h.size(0), -1)
         return model.fc_mu(h_flat).numpy()
-# --- ADD THIS TO THE END OF src/vae.py ---
 
 class CVAE(nn.Module):
     def __init__(self, input_dim=90, num_classes=19, hidden_dim=64, latent_dim=10):
@@ -135,7 +133,7 @@ class CVAE(nn.Module):
         return mu + eps * std
 
     def forward(self, x, y):
-        # y needs to be one-hot encoded before passing here
+        # y needs to be one-hot encoded 
         xy = torch.cat([x, y], dim=1)
         h = self.encoder(xy)
         mu = self.fc_mu(h)
@@ -147,7 +145,7 @@ class CVAE(nn.Module):
         return recon_x, mu, logvar
 
 def train_cvae(features, labels, num_classes, input_dim=90, latent_dim=10, epochs=50):
-    # Convert data to tensors
+    # Converting to tensors
     x_tensor = torch.FloatTensor(features)
     # One-hot encode labels
     y_tensor = torch.nn.functional.one_hot(torch.LongTensor(labels), num_classes=num_classes).float()

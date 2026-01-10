@@ -1,4 +1,3 @@
-# src/evaluation.py
 from sklearn.metrics import (silhouette_score, calinski_harabasz_score, 
                              davies_bouldin_score, adjusted_rand_score, 
                              normalized_mutual_info_score, confusion_matrix)
@@ -9,13 +8,13 @@ def purity_score(y_true, y_pred):
     Calculate cluster purity.
     Purity = (1/N) * sum(max(intersection(cluster_k, class_j)))
     """
-    # Create confusion matrix (contingency table)
+    # confusion matrix (contingency table)
     contingency_matrix = confusion_matrix(y_true, y_pred)
-    # Return sum of max values in each column / total samples
+    # sum of max values in each column / total samples
     return np.sum(np.amax(contingency_matrix, axis=0)) / np.sum(contingency_matrix)
 
 def evaluate_clustering(X, labels_pred, labels_true=None):
-    # Handle single cluster case
+    # single cluster case
     if len(set(labels_pred)) < 2:
          # Standard metrics fail with < 2 clusters
          metrics = {

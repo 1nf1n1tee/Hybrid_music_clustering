@@ -8,11 +8,8 @@ def extract_mfcc(file_path, n_mfcc=40):
     """
     Extracts MFCC features from an audio file.
     """
-    # Load with a specific duration (e.g., 10s) to ensure consistency.
-    # If file is shorter, it loads the whole file.
     try:
         y, sr = librosa.load(file_path, sr=22050, duration=10.0)
-        # Pad if too short (optional, but good practice)
         if len(y) < 22050: 
             y = np.pad(y, (0, 22050 - len(y)))
             
@@ -61,12 +58,12 @@ def load_hybrid_data(audio_dir, lyrics_dir, n_text_features=50):
     for wav_file in audio_files:
         basename = os.path.splitext(wav_file)[0]
         
-        # 1. Process Audio
+        # Audio
         wav_path = os.path.join(audio_dir, wav_file)
         audio_features.append(extract_mfcc(wav_path))
         filenames.append(basename)
         
-        # 2. Process Lyrics
+        # Lyrics
         if not use_dummy:
             txt_path = os.path.join(lyrics_dir, basename + ".txt")
             if os.path.exists(txt_path):
@@ -78,8 +75,7 @@ def load_hybrid_data(audio_dir, lyrics_dir, n_text_features=50):
         else:
             lyrics_corpus.append("dummy text")
     
-    # 3. Vectorize Lyrics (TF-IDF)
-    # If corpus is empty or dummy, handle gracefully
+    # Vectorize Lyrics (TF-IDF)
     if not lyrics_corpus or all(x == "" for x in lyrics_corpus):
         print("Warning: No lyrics found. Using zeros for text features.")
         text_features = np.zeros((len(audio_features), n_text_features))
@@ -88,7 +84,7 @@ def load_hybrid_data(audio_dir, lyrics_dir, n_text_features=50):
         vectorizer = TfidfVectorizer(max_features=n_text_features, stop_words='english')
         text_features = vectorizer.fit_transform(lyrics_corpus).toarray()
     
-    # 4. Concatenate
+    # Concatenate
     X_audio = np.array(audio_features)
     
     # Ensure dimensions match
@@ -108,15 +104,13 @@ def load_hybrid_data_with_labels(audio_dir, lyrics_dir, n_text_features=50):
     """
     X_hybrid, filenames, vectorizer = load_hybrid_data(audio_dir, lyrics_dir, n_text_features)
     
-    # Extract labels from filenames
-    # MIR-1K Format: singerID_clipID_...
     singer_labels = []
     for f in filenames:
-        # Split by underscore, take first part
+    
         label = f.split('_')[0]
         singer_labels.append(label)
         
-    # Encode labels (String -> Int)
+    
     le = LabelEncoder()
     y_encoded = le.fit_transform(singer_labels)
     
