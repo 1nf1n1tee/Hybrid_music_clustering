@@ -1,34 +1,43 @@
-# src/vae.py (Same structure, just call with input_dim=90)
 import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader, TensorDataset
 
-class HybridVAE(nn.Module):
-    def __init__(self, input_dim=90, hidden_dim=64, latent_dim=10):
-        super(HybridVAE, self).__init__()
+# ... (Keep your existing VAE class if you want, or just add this new one) ...
+
+class Conv1DVAE(nn.Module):
+    def __init__(self, input_dim=90, latent_dim=10):
+        super(Conv1DVAE, self).__init__()
         
-        # Encoder
+        # Encoder: 1D Convolutions
+        # Input shape: (Batch, 1, 90)
         self.encoder = nn.Sequential(
-            nn.Linear(input_dim, hidden_dim),
+            nn.Conv1d(in_channels=1, out_channels=16, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.Conv1d(in_channels=16, out_channels=32, kernel_size=3, stride=2, padding=1),
             nn.ReLU()
         )
         
-        self.fc_mu = nn.Linear(hidden_dim // 2, latent_dim)
-        self.fc_logvar = nn.Linear(hidden_dim // 2, latent_dim)
+        # Calculate flattened size dynamically or pre-calculated
+        # 90 -> 45 -> 23 (approx)
+        self.flatten_size = 32 * (input_dim // 4) # integer division approx
+        # Safety fix for exact size calculation if input_dim=90:
+        # Layer 1: 45. Layer 2: 23.
+        self.flatten_size = 32 * 23 
+        
+        self.fc_mu = nn.Linear(self.flatten_size, latent_dim)
+        self.fc_logvar = nn.Linear(self.flatten_size, latent_dim)
         
         # Decoder
+        self.decoder_input = nn.Linear(latent_dim, self.flatten_size)
+        
         self.decoder = nn.Sequential(
-            nn.Linear(latent_dim, hidden_dim // 2),
+            nn.ConvTranspose1d(32, 16, kernel_size=3, stride=2, padding=1, output_padding=1), # 23 -> 46
             nn.ReLU(),
-            nn.Linear(hidden_dim // 2, hidden_dim),
-            nn.ReLU(),
-            nn.Linear(hidden_dim, input_dim),
-            # No sigmoid here because MFCCs are not bounded [0,1]. 
-            # If you normalized data to [0,1], add Sigmoid.
+            nn.ConvTranspose1d(16, 1, kernel_size=3, stride=2, padding=1, output_padding=1), # 46 -> 92 (approx)
+            # Note: Output padding is tricky, we might need to trim/pad to match exact input_dim
         )
+        self.final_trim = input_dim
 
     def reparameterize(self, mu, logvar):
         std = torch.exp(0.5 * logvar)
@@ -36,32 +45,58 @@ class HybridVAE(nn.Module):
         return mu + eps * std
 
     def forward(self, x):
+        # x shape: (Batch, Features) -> Reshape to (Batch, 1, Features)
+        x = x.unsqueeze(1)
+        
         h = self.encoder(x)
-        mu = self.fc_mu(h)
-        logvar = self.fc_logvar(h)
+        h_flat = h.view(h.size(0), -1)
+        
+        mu = self.fc_mu(h_flat)
+        logvar = self.fc_logvar(h_flat)
         z = self.reparameterize(mu, logvar)
-        recon_x = self.decoder(z)
-        return recon_x, mu, logvar
+        
+        # Decode
+        z_projected = self.decoder_input(z)
+        z_reshaped = z_projected.view(z_projected.size(0), 32, 23)
+        
+        recon = self.decoder(z_reshaped)
+        
+        # Fix dimensions (ConvTranspose sometimes gives slightly different sizes)
+        if recon.shape[2] != self.final_trim:
+            recon = nn.functional.interpolate(recon, size=self.final_trim)
+            
+        # Squeeze back to (Batch, Features)
+        return recon.squeeze(1), mu, logvar
 
-def train_hybrid_vae(features, input_dim=90, latent_dim=10, epochs=50):
+def train_conv_vae(features, input_dim=90, latent_dim=10, epochs=50):
+    # Standardize data type
     dataset = TensorDataset(torch.FloatTensor(features))
     dataloader = DataLoader(dataset, batch_size=16, shuffle=True)
     
-    model = HybridVAE(input_dim=input_dim, latent_dim=latent_dim)
+    model = Conv1DVAE(input_dim=input_dim, latent_dim=latent_dim)
     optimizer = optim.Adam(model.parameters(), lr=1e-3)
     
+    print("Training Convolutional VAE...")
     for epoch in range(epochs):
         for batch in dataloader:
             x = batch[0]
             optimizer.zero_grad()
             recon_x, mu, logvar = model(x)
             
-            # Loss: MSE + KLD
+            # Loss
             MSE = nn.functional.mse_loss(recon_x, x, reduction='sum')
             KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())
-            loss = MSE + 0.1 * KLD # Small Beta to help clustering separation
+            loss = MSE + KLD
             
             loss.backward()
             optimizer.step()
             
     return model
+
+def get_latent_conv(model, features):
+    model.eval()
+    with torch.no_grad():
+        x = torch.FloatTensor(features).unsqueeze(1) # Add channel dim
+        h = model.encoder(x)
+        h_flat = h.view(h.size(0), -1)
+        return model.fc_mu(h_flat).numpy()
